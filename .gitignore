@@ -1,0 +1,8 @@
+# 個人データ（家計のバックアップ）は絶対に公開しない
+# exportData() が作る kaikei-backup-YYYY-MM-DD.json をこのフォルダに置いても
+# Git に含めない（誤って金額・履歴を公開しないための保険）
+kaikei-backup-*.json
+
+# OS / エディタが作る雑多なファイル
+Thumbs.db
+.DS_Store

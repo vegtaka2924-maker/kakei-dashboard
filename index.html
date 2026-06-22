@@ -1,0 +1,1410 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <!-- theme-color：スマホのステータスバー色。明るいクリーム色に合わせる -->
+  <meta name="theme-color" content="#FAF7F2">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>家計</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <style>
+    /* ============================================================
+       CSS変数（テーマカラー）
+       Claude.ai のUIに近い「暖色系・クリーム基調」に変更
+       　- 背景：ウォームベージュ
+       　- 文字：濃いブラウン
+       　- アクセント：Claudeのオレンジブラウン
+    ============================================================ */
+    :root {
+      --bg:       #FAF7F2;  /* 背景：ウォームベージュ */
+      --surface:  #FFFFFF;  /* パネルなどの面：白 */
+      --surface2: #FDF9F4;  /* 一段薄いクリーム */
+      --border:   #E8E0D5;  /* 薄いベージュの枠線 */
+      --text:     #1A1612;  /* 文字：濃いブラウン */
+      --muted:    #8A8175;  /* 補助テキスト：ウォームグレー */
+      --accent:   #C96442;  /* アクセント：Claudeのオレンジブラウン */
+      --red:      #C0392B;  /* 予算オーバー：落ち着いた赤 */
+      --green:    #3C8C5A;  /* 取り消しなど：緑 */
+      --radius:   14px;
+    }
+
+    /* ============================================================
+       リセット・全体
+    ============================================================ */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent; /* スマホのタップ時青枠を消す */
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, 'Helvetica Neue', sans-serif;
+      overflow: hidden; /* 縦スクロールなし・1画面に収める */
+      user-select: none; /* テキスト選択を防ぐ */
+    }
+
+    /* ============================================================
+       メインページ：縦方向に全セクションを並べる
+    ============================================================ */
+    #page-main {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh; /* dvh = dynamic viewport height（アドレスバー分を除く） */
+      /* セーフエリア対応（iPhoneのノッチなど） */
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    /* ============================================================
+       ヘッダー
+    ============================================================ */
+    #main-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px 6px;
+      flex-shrink: 0;
+    }
+
+    #month-label {
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    #settings-btn {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+
+    /* ============================================================
+       球体エリア（3D風の「浮遊空間」）
+       　- position:relative の箱の中に、球体を absolute で散らす
+       　- perspective で奥行きのある見え方にする
+       　- flex:1 で残りの大きなスペースを「遊び場」として確保する
+    ============================================================ */
+    #spheres-container {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 180px;
+      margin: 4px 10px 8px;
+      /* perspective：子要素の translateZ などに奥行き感を与える視点距離 */
+      perspective: 900px;
+      overflow: hidden; /* 浮遊した球体が枠外にはみ出して見えないように切る */
+    }
+
+    /* 球体の「置き場所」：中心座標を left/top(%) で指定し、
+       translate(-50%,-50%) で球体の中心をその点に合わせる。
+       選択時の拡大(scale)もこの要素にかける。 */
+    .sphere-slot {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      cursor: pointer;
+      /* バウンス感のあるトランジション（選択時の拡大・縮小用） */
+      transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+                  opacity 0.3s ease,
+                  filter 0.3s ease;
+      will-change: transform;
+    }
+
+    /* ふわふわ浮遊アニメーションは内側の要素に。
+       こうすると「選択時のscale（外側）」と「浮遊のtranslateY（内側）」が
+       互いに打ち消さず両立する。 */
+    .sphere-float {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      animation: float 5s ease-in-out infinite;
+    }
+
+    @keyframes float {
+      0%, 100% { transform: translateY(0); }
+      50%      { transform: translateY(-9px); }
+    }
+
+    /* 球体本体：ガラス玉風（CSSのみ）。サイズはJSがインラインで指定する
+       　- かすかなガラス地のラジアルグラデ
+       　- 半透明白のリム(border)で「ガラスの縁」を表現
+       　- 外側のやわらか影＋内側の上ハイライト(inset)で立体＆透明感
+    */
+    .sphere {
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      overflow: hidden;
+      position: relative;
+      /* ほんのり色味を帯びたガラス地（中心が明るく、外周がわずかに沈む） */
+      background:
+        radial-gradient(circle at 32% 26%,
+          rgba(255, 255, 255, 0.55),
+          rgba(255, 255, 255, 0.10) 46%,
+          rgba(80, 50, 30, 0.06) 100%),
+        var(--surface);
+      /* 外側＝浮遊の影（濃さはJSが奥行きで上書き）／内側＝上辺の白ハイライト */
+      box-shadow:
+        0 10px 22px rgba(70, 45, 25, 0.18),
+        inset 0 1.5px 2px rgba(255, 255, 255, 0.7),
+        inset 0 -6px 12px rgba(80, 50, 30, 0.06);
+      transition: border-color 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    /* 水の部分（bottom:0 から var(--fill) 分だけ積み上がる）
+       単色 → 「上明・下暗」のグラデを重ねた半透明の水にしてガラス越しの質感を出す */
+    .water-fill {
+      position: absolute;
+      bottom: 0;
+      left: -30%;
+      right: -30%;
+      height: var(--fill, 100%);
+      /* 重ね順：上の白＆下の暗グラデ（手前）＋ カテゴリ色（奥） */
+      background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.20), rgba(60, 35, 20, 0.16)),
+        var(--sphere-color, #888);
+      opacity: 0.82;
+      border-radius: 46% 54% 0 0 / 12px 12px 0 0;
+      /* wave-rock：上端の角丸を左右交互に揺らして「波」を表現 */
+      animation: wave-rock 3s ease-in-out infinite alternate;
+      /* 水位が変わるとき、バウンスっぽく動いて「水が揺れる」感じを出す */
+      transition: height 0.55s cubic-bezier(0.34, 1.4, 0.64, 1);
+    }
+
+    @keyframes wave-rock {
+      from { border-radius: 46% 54% 0 0 / 12px 12px 0 0; }
+      to   { border-radius: 54% 46% 0 0 / 12px 12px 0 0; }
+    }
+
+    /* ガラスのつや（鏡面ハイライト）。水の上に重ねる静的なオーバーレイ。
+       左上に白い光の溜まりを置いて「ガラス玉」感を出す。クリック透過。 */
+    .sphere-gloss {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      border-radius: 50%;
+      background:
+        radial-gradient(ellipse 42% 32% at 30% 24%,
+          rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 60%);
+    }
+
+    /* 球体内の残額テキスト（水の上に重ねる）。サイズはJSが比例指定 */
+    .sphere-amount {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      color: var(--text);
+      /* 明るい面・水の両方で読めるよう白い縁取りを付ける */
+      text-shadow: 0 1px 2px rgba(255,255,255,0.9), 0 0 6px rgba(255,255,255,0.6);
+      pointer-events: none;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    /* 線アイコンラベル（サイズはJSが比例指定）。色はカテゴリ色を継承 */
+    .sphere-icon {
+      line-height: 0;
+      margin-top: 3px;
+      color: var(--sphere-color, var(--muted));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .sphere-icon svg { display: block; }
+
+    /* テキストラベル */
+    .sphere-name {
+      font-size: 0.55rem;
+      color: var(--muted);
+      text-align: center;
+      max-width: 72px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* --- タップした球体が「前面に出てくる」インタラクション --- */
+
+    /* 選択中の球体：拡大して前面(z-index)に出す */
+    .sphere-slot.selected {
+      transform: translate(-50%, -50%) scale(1.3);
+      z-index: 30;
+    }
+    .sphere-slot.selected .sphere {
+      /* ガラスのリムを明るく＋影を強めて、ぐっと手前に浮かせる */
+      border-color: rgba(255, 255, 255, 0.85);
+      box-shadow:
+        0 18px 36px rgba(60, 40, 20, 0.30),
+        inset 0 1.5px 2px rgba(255, 255, 255, 0.85),
+        inset 0 -8px 16px rgba(80, 50, 30, 0.08);
+    }
+
+    /* どれか選択中のとき、選ばれていない球体は後退・ぼかして暗くする */
+    #spheres-container.has-selection .sphere-slot:not(.selected) {
+      opacity: 0.45;
+      filter: blur(1.4px);
+    }
+
+    /* ============================================================
+       情報エリア（選択カテゴリの残額 + 支出履歴リスト）
+       浮遊エリアを主役にするため、高さは控えめに上限を設ける
+    ============================================================ */
+    #info-area {
+      flex: 0 0 auto;
+      max-height: 24vh;
+      overflow-y: auto;
+      margin: 0 14px 6px;
+      background: var(--surface);
+      border-radius: 18px;
+      border: 1px solid var(--border);
+      padding: 12px 16px;
+      min-height: 0; /* flex子要素でoverflow-yを効かせるための必須設定 */
+      -webkit-overflow-scrolling: touch;
+      /* やわらかい影で浮き感を出す（モダンなカード風） */
+      box-shadow: 0 6px 18px rgba(70, 45, 25, 0.06);
+    }
+
+    #info-placeholder {
+      color: var(--muted);
+      font-size: 0.82rem;
+      text-align: center;
+      padding: 14px 0;
+    }
+
+    #info-cat-name {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+
+    #info-remaining {
+      font-size: 1.5rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+      margin-bottom: 2px;
+      transition: color 0.3s;
+    }
+
+    #info-sub {
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 支出履歴リスト */
+    #history-list {
+      list-style: none;
+    }
+
+    #history-list li {
+      display: flex;
+      align-items: center;
+      padding: 5px 0;
+      border-top: 1px solid var(--border);
+      font-size: 0.78rem;
+      gap: 8px;
+    }
+
+    .h-date   { color: var(--muted); flex-shrink: 0; }
+    .h-amount { font-variant-numeric: tabular-nums; font-weight: 600; margin-left: auto; }
+
+    .h-del {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 0.9rem;
+      cursor: pointer;
+      padding: 2px 5px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+    .h-del:active { background: var(--surface2); }
+
+    .h-empty {
+      color: var(--muted);
+      font-size: 0.78rem;
+      border-top: none !important;
+      padding-top: 6px !important;
+    }
+
+    /* ============================================================
+       金額表示エリア
+    ============================================================ */
+    #amount-display {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 9px 16px;
+      font-size: 1.5rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+      color: var(--text);
+      letter-spacing: -0.02em;
+      margin: 0 14px 6px;
+      flex-shrink: 0;
+      box-shadow: inset 0 1px 2px rgba(70, 45, 25, 0.04);
+    }
+    #amount-display.empty { color: var(--muted); }
+
+    /* ============================================================
+       テンキー（3列 × 4行）
+       最小高さ44pxを確保してタップしやすくする
+    ============================================================ */
+    #numpad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      padding: 0 14px 5px;
+      flex-shrink: 0;
+    }
+
+    .num-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      color: var(--text);
+      font-size: 1.2rem;
+      font-weight: 500;
+      height: 46px;
+      cursor: pointer;
+      transition: background 0.12s ease, transform 0.08s ease;
+      box-shadow: 0 1px 2px rgba(70, 45, 25, 0.04);
+    }
+    /* 押した瞬間にわずかに沈む上品なフィードバック */
+    .num-btn:active  { background: var(--surface2); transform: scale(0.95); }
+    .num-btn.del-btn { color: var(--muted); font-size: 1rem; }
+
+    /* ============================================================
+       記録ボタン
+    ============================================================ */
+    #record-btn {
+      margin: 2px 14px 8px;
+      height: 50px;
+      border: none;
+      border-radius: 16px;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.15s, background 0.25s, transform 0.08s ease;
+      flex-shrink: 0;
+      color: #fff; /* カテゴリ色（中間色）に白文字でコントラストを確保 */
+      /* アクセント色を下から支えるやわらか影で、押せる感じを強調 */
+      box-shadow: 0 6px 16px rgba(70, 45, 25, 0.18);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #record-btn:disabled { opacity: 0.4; cursor: default; color: var(--muted); box-shadow: none; }
+    #record-btn:active:not(:disabled) { opacity: 0.9; transform: scale(0.98); }
+
+    /* ============================================================
+       取り消しトースト（記録後3秒間表示、タップで取り消し）
+       明るい背景に対し、濃い色のピルで目立たせる
+    ============================================================ */
+    #undo-bar {
+      position: fixed;
+      bottom: 90px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      background: #2B2620;
+      color: #F5F0E8;
+      border: 1px solid #3A342C;
+      border-radius: 24px;
+      padding: 9px 18px;
+      font-size: 0.82rem;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      white-space: nowrap;
+      z-index: 100;
+    }
+    #undo-bar.show {
+      opacity: 1;
+      pointer-events: all;
+      transform: translateX(-50%) translateY(0);
+    }
+    #undo-tap {
+      background: none;
+      border: none;
+      color: #E8A87C; /* 暖色アクセントの明るめ */
+      font-weight: 700;
+      font-size: 0.88rem;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    /* ============================================================
+       通常トースト（短い通知）
+    ============================================================ */
+    #toast {
+      position: fixed;
+      top: 56px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-8px);
+      background: #2B2620;
+      border: 1px solid #3A342C;
+      color: #F5F0E8;
+      border-radius: 20px;
+      padding: 7px 18px;
+      font-size: 0.82rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      z-index: 100;
+      white-space: nowrap;
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ============================================================
+       設定ページ（fullscreen overlay）
+    ============================================================ */
+    #page-settings {
+      position: fixed;
+      inset: 0;
+      background: var(--bg);
+      overflow-y: auto;
+      padding: 16px 16px env(safe-area-inset-bottom);
+      z-index: 50;
+      display: none; /* JSで表示切替 */
+    }
+
+    #settings-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding-top: env(safe-area-inset-top);
+    }
+
+    #back-btn {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 8px;
+      padding: 5px 12px;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+
+    .s-section {
+      background: var(--surface);
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+
+    .s-section h3 {
+      font-size: 0.72rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 10px;
+    }
+
+    /* 予算編集の各行 */
+    .budget-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-top: 1px solid var(--border);
+    }
+    .budget-row:first-of-type { border-top: none; }
+
+    .budget-row label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.88rem;
+    }
+
+    .budget-row input[type="number"] {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 0.9rem;
+      padding: 6px 10px;
+      width: 105px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .s-note {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+      line-height: 1.5;
+    }
+
+    /* 設定ページのボタン */
+    .s-btn {
+      display: block;
+      width: 100%;
+      padding: 11px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      margin-top: 8px;
+      text-align: center;
+    }
+    .s-btn:first-child { margin-top: 0; }
+    .s-btn-primary { background: var(--accent); color: #fff; }
+    .s-btn-danger  { background: transparent; border: 1px solid var(--red); color: var(--red); }
+    .s-btn-neutral { background: var(--surface2); border: 1px solid var(--border); color: var(--text); }
+
+    /* ============================================================
+       新月開始モーダル（画面下から出るシート）
+    ============================================================ */
+    #modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(40, 30, 20, 0.5);
+      display: flex;
+      align-items: flex-end;
+      z-index: 200;
+    }
+    #modal-overlay.hidden { display: none; }
+
+    #modal-box {
+      background: var(--surface);
+      border-radius: var(--radius) var(--radius) 0 0;
+      border-top: 1px solid var(--border);
+      padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+      width: 100%;
+      max-height: 90dvh;
+      overflow-y: auto;
+    }
+
+    #modal-box h2 { font-size: 1rem; margin-bottom: 6px; }
+    #modal-box p  { font-size: 0.82rem; color: var(--muted); margin-bottom: 14px; line-height: 1.5; }
+
+    /* モーダル内の予算フォーム（設定ページと同じスタイル） */
+    #modal-budget-form .budget-row {
+      padding: 7px 0;
+      border-top: 1px solid var(--border);
+    }
+    #modal-budget-form .budget-row:first-child { border-top: none; }
+    #modal-budget-form .budget-row label { font-size: 0.85rem; }
+    #modal-budget-form .budget-row input[type="number"] {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 0.85rem;
+      padding: 5px 8px;
+      width: 100px;
+      text-align: right;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ============================================================
+     メインページ
+============================================================ -->
+<div id="page-main">
+
+  <!-- ヘッダー -->
+  <header id="main-header">
+    <div id="month-label">🏦 家計</div>
+    <button id="settings-btn" onclick="openSettings()">≡ 設定</button>
+  </header>
+
+  <!-- 球体エリア（JSで動的に生成・3D風の浮遊空間） -->
+  <div id="spheres-container"></div>
+
+  <!-- 情報エリア：選択カテゴリの残額 + 支出履歴 -->
+  <div id="info-area">
+    <div id="info-placeholder">球体をタップしてカテゴリを選択</div>
+    <div id="info-detail" style="display:none">
+      <div id="info-cat-name"></div>
+      <div id="info-remaining"></div>
+      <div id="info-sub"></div>
+      <ul id="history-list"></ul>
+    </div>
+  </div>
+
+  <!-- 金額表示 -->
+  <div id="amount-display" class="empty">¥ 0</div>
+
+  <!-- テンキー -->
+  <div id="numpad">
+    <button class="num-btn" onclick="numInput('7')">7</button>
+    <button class="num-btn" onclick="numInput('8')">8</button>
+    <button class="num-btn" onclick="numInput('9')">9</button>
+    <button class="num-btn" onclick="numInput('4')">4</button>
+    <button class="num-btn" onclick="numInput('5')">5</button>
+    <button class="num-btn" onclick="numInput('6')">6</button>
+    <button class="num-btn" onclick="numInput('1')">1</button>
+    <button class="num-btn" onclick="numInput('2')">2</button>
+    <button class="num-btn" onclick="numInput('3')">3</button>
+    <button class="num-btn" onclick="numInput('0')">0</button>
+    <button class="num-btn" onclick="numInput('00')">00</button>
+    <button class="num-btn del-btn" onclick="numDelete()">⌫</button>
+  </div>
+
+  <!-- 記録ボタン -->
+  <button id="record-btn" disabled onclick="recordSpending()">カテゴリを選択してください</button>
+
+</div><!-- #page-main END -->
+
+
+<!-- ============================================================
+     取り消しトースト（記録後3秒間表示）
+============================================================ -->
+<div id="undo-bar">
+  <span>記録しました</span>
+  <button id="undo-tap" onclick="undoSpending()">取り消し</button>
+</div>
+
+<!-- 短い通知トースト -->
+<div id="toast"></div>
+
+
+<!-- ============================================================
+     設定ページ
+============================================================ -->
+<div id="page-settings">
+
+  <header id="settings-header">
+    <button id="back-btn" onclick="closeSettings()">← 戻る</button>
+    <h1 style="font-size:1rem">設定</h1>
+  </header>
+
+  <!-- 予算の編集 -->
+  <div class="s-section">
+    <h3>月予算の設定</h3>
+    <div id="budget-form"><!-- JSで生成 --></div>
+    <button class="s-btn s-btn-primary" onclick="saveBudgets()">予算を保存</button>
+  </div>
+
+  <!-- 月の切り替え -->
+  <div class="s-section">
+    <h3>月の管理</h3>
+    <p class="s-note">
+      月が変わったら「新しい月を開始」を押してください。<br>
+      今月のデータはそのまま保存されます。
+    </p>
+    <button class="s-btn s-btn-danger" onclick="openNewMonthModal()">新しい月を開始する</button>
+  </div>
+
+  <!-- バックアップ -->
+  <div class="s-section">
+    <h3>データのバックアップ</h3>
+    <p class="s-note">
+      ブラウザの「サイトデータ削除」でデータが消える場合があります。<br>
+      定期的にバックアップしてください。
+    </p>
+    <button class="s-btn s-btn-neutral" onclick="exportData()">💾 バックアップをダウンロード</button>
+  </div>
+
+</div><!-- #page-settings END -->
+
+
+<!-- ============================================================
+     新月開始モーダル（画面下から出るシート）
+============================================================ -->
+<div id="modal-overlay" class="hidden" onclick="handleModalBg(event)">
+  <div id="modal-box">
+    <h2>新しい月を開始しますか？</h2>
+    <p id="modal-desc"></p>
+    <div id="modal-budget-form"><!-- JSで生成 --></div>
+    <button class="s-btn s-btn-primary" style="margin-top:14px" onclick="confirmNewMonth()">開始する</button>
+    <button class="s-btn s-btn-neutral" onclick="closeModal()">キャンセル</button>
+  </div>
+</div>
+
+
+<script>
+/* ============================================================
+   定数：デフォルトカテゴリ（初回起動時のみ使用）
+============================================================ */
+/* color は「暖色トーンで統一」。茶〜オレンジの濃淡で、虹色をやめて落ち着いた今風に */
+const DEFAULT_CATEGORIES = [
+  { id: 'food',    label: '外食',          emoji: '🍖', budget: 28000, color: '#C0532B' }, // テラコッタ
+  { id: 'conbini', label: 'コンビニ・日用品', emoji: '🏪', budget:  5000, color: '#D9A05B' }, // ウォームサンド
+  { id: 'clothes', label: '服・Amazon',    emoji: '👕', budget: 13000, color: '#B5765A' }, // クレイ/モカ
+  { id: 'friends', label: '友達・外出',    emoji: '🎉', budget: 15000, color: '#CC8B6B' }, // ローズタン
+  { id: 'free',    label: '自由枠',        emoji: '🎲', budget:  6500, color: '#9C7A52' }, // ウォームトープ
+];
+
+/* カテゴリ別の「色だけ」最新パレット（id→color）。
+   既存ユーザーの保存データには旧（虹）色が残るため、起動時にこれで上書き同期する。
+   予算額・履歴など他のデータには触らない。 */
+const CATEGORY_COLORS = Object.fromEntries(
+  DEFAULT_CATEGORIES.map(c => [c.id, c.color])
+);
+
+/* ============================================================
+   定数：カテゴリの線アイコン（絵文字の代わり・インラインSVG）
+   　- viewBox 24x24、stroke=currentColor、fill=none の線画
+   　- 色は親要素から currentColor で継承（カテゴリ色になる）
+   id→SVGパスの中身。catIcon() でサイズ付きの <svg> 文字列にして使う。
+============================================================ */
+const CAT_ICONS = {
+  // 外食：フォーク＆ナイフ
+  food:    '<path d="M5 3v6a2 2 0 0 0 2 2h0a0 0 0 0 0 0 0V3M7 3v18M16 3c-1.5 0-2.5 1.8-2.5 4.5S15 12 16 12v9"/>',
+  // コンビニ・日用品：ショッピングバッグ
+  conbini: '<path d="M6 8h12l-1 12H7L6 8zM9 8V6a3 3 0 0 1 6 0v2"/>',
+  // 服・Amazon：Tシャツ
+  clothes: '<path d="M8 4 4 7l2.5 2.5L8 8.5V20h8V8.5l1.5 1L20 7l-4-3-2 1.5a3 3 0 0 1-4 0L8 4z"/>',
+  // 友達・外出：人物2人
+  friends: '<path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20v-1a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v1M16 5.5a3 3 0 0 1 0 5.8M21 20v-1a4 4 0 0 0-3-3.8"/>',
+  // 自由枠：サイコロ
+  free:    '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1"/><circle cx="15" cy="15" r="1"/><circle cx="15" cy="9" r="1"/><circle cx="9" cy="15" r="1"/>',
+};
+
+/** カテゴリの線アイコンを <svg> 文字列で返す。未登録idは絵文字にフォールバック */
+function catIcon(cat, px) {
+  const paths = CAT_ICONS[cat.id];
+  if (!paths) return cat.emoji; // 念のための保険
+  return `<svg viewBox="0 0 24 24" width="${px}" height="${px}" fill="none" ` +
+    `stroke="currentColor" stroke-width="1.6" stroke-linecap="round" ` +
+    `stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+}
+
+/* ============================================================
+   定数：球体の「置き場所」と奥行き
+   　- x,y     … コンテナ内の中心座標（％）
+   　- depth   … 奥行き感（0=奥/小さい影、1=手前/大きい影）
+   　- dur     … 浮遊アニメーションの周期（秒）
+   　- delay   … 浮遊の開始ずらし（秒）→ バラバラに揺れて自然に見える
+   カテゴリは常に5つ想定。位置を固定スロットにして重なりを防ぐ。
+============================================================ */
+const SPHERE_SLOTS = [
+  { x: 22, y: 24, depth: 0.35, dur: 5.2, delay: 0.0 },
+  { x: 66, y: 18, depth: 0.85, dur: 6.1, delay: 0.8 },
+  { x: 42, y: 52, depth: 1.0,  dur: 5.6, delay: 1.6 },
+  { x: 75, y: 60, depth: 0.55, dur: 6.4, delay: 0.4 },
+  { x: 18, y: 66, depth: 0.25, dur: 5.0, delay: 1.2 },
+];
+
+/* 球体サイズの範囲（px）。予算の大小に比例させる */
+const SPHERE_MIN_SIZE = 46;
+const SPHERE_MAX_SIZE = 84;
+
+/* ============================================================
+   データ層：LocalStorage の読み書き
+   キー体系：
+     'kaikei_budget'              … 予算設定 + 管理月
+     'kaikei_spending_2026-06'   … 月ごとの支出リスト（月別に別キー）
+============================================================ */
+
+/** 今月の年月を "YYYY-MM" 形式で返す */
+function currentYM() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** 予算設定を読み込む（初回は DEFAULT_CATEGORIES で初期化） */
+function loadBudget() {
+  const raw = localStorage.getItem('kaikei_budget');
+  if (!raw) {
+    const init = { month: currentYM(), categories: DEFAULT_CATEGORIES };
+    saveBudgetData(init);
+    return init;
+  }
+  return JSON.parse(raw);
+}
+
+/** 予算設定を保存する */
+function saveBudgetData(data) {
+  localStorage.setItem('kaikei_budget', JSON.stringify(data));
+}
+
+/** 指定月（デフォルト：管理月）の支出リストを読み込む */
+function loadSpending(month) {
+  const m = month || S.budget.month;
+  const raw = localStorage.getItem(`kaikei_spending_${m}`);
+  return raw ? JSON.parse(raw) : [];
+}
+
+/** 支出リストを保存する */
+function saveSpending(list, month) {
+  const m = month || S.budget.month;
+  localStorage.setItem(`kaikei_spending_${m}`, JSON.stringify(list));
+}
+
+/** 支出を1件追加して、追加した item を返す */
+function addSpendingItem(categoryId, amount) {
+  // id = タイムスタンプ + ランダム文字列（同ミリ秒での重複を防ぐ）
+  const id   = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const d    = new Date();
+  const date = `${d.getMonth() + 1}/${d.getDate()}`;
+  const item = { id, categoryId, amount, date };
+  const list = loadSpending();
+  list.push(item);
+  saveSpending(list);
+  return item;
+}
+
+/** 指定IDの支出を削除する */
+function deleteSpendingById(id) {
+  const list = loadSpending().filter(s => s.id !== id);
+  saveSpending(list);
+}
+
+/** カテゴリ別の合計支出を計算する */
+function calcSpent(spending, categoryId) {
+  return spending
+    .filter(s => s.categoryId === categoryId)
+    .reduce((sum, s) => sum + s.amount, 0);
+}
+
+/** 起動時クリーニング：12ヶ月超の古いキーを削除 */
+function cleanOldKeys() {
+  Object.keys(localStorage)
+    .filter(k => k.startsWith('kaikei_spending_'))
+    .sort()         // 古い順にソート
+    .reverse()      // 新しい順に並び替え
+    .slice(12)      // 12ヶ月より古いものだけ
+    .forEach(k => localStorage.removeItem(k));
+}
+
+/* ============================================================
+   アプリの状態（S = State）
+============================================================ */
+const S = {
+  budget:      null,  // { month: 'YYYY-MM', categories: [...] }
+  spending:    [],    // 今月の支出リスト
+  selectedId:  null,  // 選択中のカテゴリID（null = 未選択）
+  inputStr:    '',    // テンキーで入力中の文字列（例: '1200'）
+  lastAddedId: null,  // 取り消し用：直前に追加した支出のID
+  undoTimer:   null,  // 取り消しトーストの自動非表示タイマー
+};
+
+/* ============================================================
+   ヘルパー：予算金額 → 球体サイズ(px)
+   最小予算→最小サイズ、最大予算→最大サイズの線形補間。
+   全カテゴリが同額のときは中間サイズにする（0除算を避ける）。
+============================================================ */
+function sphereSizeOf(budget) {
+  const budgets = S.budget.categories.map(c => c.budget);
+  const minB = Math.min(...budgets);
+  const maxB = Math.max(...budgets);
+  if (maxB === minB) return (SPHERE_MIN_SIZE + SPHERE_MAX_SIZE) / 2;
+  const ratio = (budget - minB) / (maxB - minB);
+  return SPHERE_MIN_SIZE + ratio * (SPHERE_MAX_SIZE - SPHERE_MIN_SIZE);
+}
+
+/** 残額を短縮表示（10,000円以上は「万」単位） */
+function shortAmountText(remaining) {
+  return remaining >= 10000
+    ? `${(remaining / 10000).toFixed(1)}万`
+    : `¥${remaining.toLocaleString()}`;
+}
+
+/* ============================================================
+   描画：月ラベル
+============================================================ */
+function renderMonthLabel() {
+  const [, mo] = S.budget.month.split('-');
+  document.getElementById('month-label').textContent = `🏦 ${Number(mo)}月の家計`;
+}
+
+/* ============================================================
+   描画：球体エリア（初回 or 月切替時に全再描画）
+   3D風の浮遊空間に、予算サイズに比例した球体を散らす
+============================================================ */
+function renderSpheres() {
+  const container = document.getElementById('spheres-container');
+  container.innerHTML = '';
+  // どれか選択中かどうかでコンテナにクラスを付ける（他球を暗くする用）
+  container.classList.toggle('has-selection', !!S.selectedId);
+
+  S.budget.categories.forEach((cat, i) => {
+    // 置き場所（カテゴリ数だけスロットを使い回す）
+    const slot = SPHERE_SLOTS[i % SPHERE_SLOTS.length];
+
+    // 予算に比例した球体サイズと、それに連動する文字・絵文字サイズ
+    const size    = Math.round(sphereSizeOf(cat.budget));
+    const fontPx  = (size * 0.17).toFixed(1); // 残額テキスト
+    const iconPx  = (size * 0.34).toFixed(1); // 線アイコン
+
+    const spent     = calcSpent(S.spending, cat.id);
+    const remaining = Math.max(0, cat.budget - spent);
+    const fillPct   = cat.budget > 0 ? Math.round((remaining / cat.budget) * 100) : 0;
+    const isOver    = spent > cat.budget;
+    const isSelected = S.selectedId === cat.id;
+    const color     = isOver ? 'var(--red)' : cat.color;
+
+    // 奥行きに応じた影（depthが大きいほど手前＝大きく濃い影）
+    const shY   = (6 + slot.depth * 10).toFixed(0);
+    const shBlur = (12 + slot.depth * 16).toFixed(0);
+    const shA   = (0.12 + slot.depth * 0.14).toFixed(2);
+
+    const el = document.createElement('div');
+    el.className = 'sphere-slot' + (isSelected ? ' selected' : '');
+    el.dataset.id = cat.id;
+    el.style.left = slot.x + '%';
+    el.style.top  = slot.y + '%';
+    // スロットに --sphere-color を持たせると、水・アイコンの両方が同じ色を継承できる
+    el.style.setProperty('--sphere-color', color);
+    el.addEventListener('click', () => selectCategory(cat.id));
+
+    // 注意：水(.water-fill)の色は CSS の var(--sphere-color)＋グラデで付くので、
+    // ここでは background をインラインで上書きしない（上書きするとガラス質感が消える）
+    el.innerHTML = `
+      <div class="sphere-float" style="animation-duration:${slot.dur}s; animation-delay:${slot.delay}s">
+        <div class="sphere" style="
+          width:${size}px; height:${size}px;
+          box-shadow:
+            0 ${shY}px ${shBlur}px rgba(60,40,20,${shA}),
+            inset 0 1.5px 2px rgba(255,255,255,0.7),
+            inset 0 -6px 12px rgba(80,50,30,0.06);
+        ">
+          <div class="water-fill" style="--fill:${fillPct}%;"></div>
+          <div class="sphere-gloss"></div>
+          <div class="sphere-amount" style="font-size:${fontPx}px">${shortAmountText(remaining)}</div>
+        </div>
+        <div class="sphere-icon">${catIcon(cat, iconPx)}</div>
+        <div class="sphere-name">${cat.label}</div>
+      </div>
+    `;
+
+    container.appendChild(el);
+  });
+}
+
+/* ============================================================
+   描画：球体1つだけ更新（支出記録 or 削除後）
+============================================================ */
+function updateOneSphere(categoryId) {
+  const cat = S.budget.categories.find(c => c.id === categoryId);
+  if (!cat) return;
+
+  const spent     = calcSpent(S.spending, cat.id);
+  const remaining = Math.max(0, cat.budget - spent);
+  const fillPct   = cat.budget > 0 ? Math.round((remaining / cat.budget) * 100) : 0;
+  const isOver    = spent > cat.budget;
+  const color     = isOver ? 'var(--red)' : cat.color;
+
+  const slot = document.querySelector(`.sphere-slot[data-id="${categoryId}"]`);
+  if (!slot) return;
+
+  // 水位を更新（CSS変数 --fill を変えるだけで transition が発動する）
+  const wf = slot.querySelector('.water-fill');
+  wf.style.setProperty('--fill', fillPct + '%');
+
+  // 色はスロットの --sphere-color を変えるだけ（水のグラデ＝ガラス質感を保つため
+  // background は直接いじらない）。アイコン色もこれに連動して変わる。
+  slot.style.setProperty('--sphere-color', color);
+
+  // 残額テキストを更新
+  slot.querySelector('.sphere-amount').textContent = shortAmountText(remaining);
+
+  // 予算オーバー時に外枠を赤くする（通常時はガラスの白リムに戻す）
+  const sphere = slot.querySelector('.sphere');
+  sphere.style.borderColor = isOver ? 'var(--red)' : '';
+}
+
+/* ============================================================
+   描画：情報エリア（選択カテゴリの残額 + 支出履歴）
+============================================================ */
+function renderInfoArea() {
+  const placeholder = document.getElementById('info-placeholder');
+  const detail      = document.getElementById('info-detail');
+
+  if (!S.selectedId) {
+    placeholder.style.display = '';
+    detail.style.display = 'none';
+    return;
+  }
+
+  placeholder.style.display = 'none';
+  detail.style.display = '';
+
+  const cat       = S.budget.categories.find(c => c.id === S.selectedId);
+  const spent     = calcSpent(S.spending, cat.id);
+  const remaining = Math.max(0, cat.budget - spent);
+  const isOver    = spent > cat.budget;
+
+  // 線アイコン＋カテゴリ名（アイコン色はカテゴリ色）
+  document.getElementById('info-cat-name').innerHTML =
+    `<span style="color:${cat.color}; vertical-align:-2px; margin-right:4px;">` +
+    `${catIcon(cat, 14)}</span>${cat.label}`;
+
+  const remEl = document.getElementById('info-remaining');
+  remEl.textContent = isOver
+    ? `¥${(spent - cat.budget).toLocaleString()} 超過`
+    : `残り ¥${remaining.toLocaleString()}`;
+  remEl.style.color = isOver ? 'var(--red)' : 'var(--text)';
+
+  document.getElementById('info-sub').textContent =
+    `予算 ¥${cat.budget.toLocaleString()} ／ 使用 ¥${spent.toLocaleString()}`;
+
+  // 支出履歴（新しい順）
+  const catSpending = [...S.spending]
+    .filter(s => s.categoryId === cat.id)
+    .reverse();
+
+  const list = document.getElementById('history-list');
+  if (catSpending.length === 0) {
+    list.innerHTML = '<li class="h-empty">まだ記録がありません</li>';
+  } else {
+    list.innerHTML = catSpending.map(s => `
+      <li>
+        <span class="h-date">${s.date}</span>
+        <span class="h-amount">¥${s.amount.toLocaleString()}</span>
+        <button class="h-del" onclick="doDeleteSpending('${s.id}')">×</button>
+      </li>
+    `).join('');
+  }
+}
+
+/* ============================================================
+   描画：記録ボタンの状態更新
+============================================================ */
+function renderRecordBtn() {
+  const btn      = document.getElementById('record-btn');
+  const cat      = S.budget.categories.find(c => c.id === S.selectedId);
+  const amount   = parseInt(S.inputStr || '0', 10);
+  const hasAmt   = amount > 0;
+
+  // ボタン内アイコンは白文字に合わせて currentColor（白）を継承させる。
+  // 縦位置を揃えるため小さめ16pxで vertical-align 調整。
+  const ic = cat ? `<span style="vertical-align:-3px; margin-right:5px;">${catIcon(cat, 16)}</span>` : '';
+
+  if (!S.selectedId) {
+    btn.textContent = 'カテゴリを選択してください';
+    btn.style.background = 'var(--surface2)';
+    btn.disabled = true;
+  } else if (!hasAmt) {
+    btn.innerHTML = `${ic}${cat.label} に記録`;
+    btn.style.background = cat.color;
+    btn.disabled = true;
+  } else {
+    btn.innerHTML = `${ic}¥${amount.toLocaleString()} を記録する`;
+    btn.style.background = cat.color;
+    btn.disabled = false;
+  }
+}
+
+/* ============================================================
+   描画：金額表示
+============================================================ */
+function renderAmountDisplay() {
+  const el  = document.getElementById('amount-display');
+  const val = parseInt(S.inputStr || '0', 10);
+  if (val === 0) {
+    el.textContent = '¥ 0';
+    el.classList.add('empty');
+  } else {
+    el.textContent = `¥ ${val.toLocaleString()}`;
+    el.classList.remove('empty');
+  }
+}
+
+/* ============================================================
+   操作：カテゴリ選択（同じ球をもう一度押すと選択解除）
+============================================================ */
+function selectCategory(id) {
+  // 既に選択中の球を再タップ → 選択解除して元の状態に戻す
+  S.selectedId = (S.selectedId === id) ? null : id;
+
+  const container = document.getElementById('spheres-container');
+  container.classList.toggle('has-selection', !!S.selectedId);
+
+  // 各球の選択状態を更新（前面に出る／後退する）
+  document.querySelectorAll('.sphere-slot').forEach(el => {
+    el.classList.toggle('selected', el.dataset.id === S.selectedId);
+  });
+
+  renderInfoArea();
+  renderRecordBtn();
+}
+
+/* ============================================================
+   操作：テンキー入力
+============================================================ */
+function numInput(digit) {
+  // 最大7桁（9,999,999円）・入力値が100万円超なら無視
+  if (S.inputStr.length >= 7) return;
+
+  // 先頭の '0' を置き換え（'0' のあと '5' を押したら '05' ではなく '5' にする）
+  const next = (S.inputStr === '0' ? '' : S.inputStr) + digit;
+  if (parseInt(next, 10) > 1_000_000) return;
+
+  S.inputStr = next;
+  renderAmountDisplay();
+  renderRecordBtn();
+}
+
+/** バックスペース */
+function numDelete() {
+  S.inputStr = S.inputStr.slice(0, -1);
+  renderAmountDisplay();
+  renderRecordBtn();
+}
+
+/* ============================================================
+   操作：支出を記録する
+============================================================ */
+function recordSpending() {
+  const amount = parseInt(S.inputStr || '0', 10);
+  // バリデーション（NaN・0以下・100万超はスルー）
+  if (!S.selectedId || amount <= 0 || amount > 1_000_000) return;
+
+  // 保存 → 状態を再読み込み
+  const item  = addSpendingItem(S.selectedId, amount);
+  S.spending  = loadSpending();
+  S.lastAddedId = item.id;
+
+  // 球体と情報エリアを更新
+  updateOneSphere(S.selectedId);
+  renderInfoArea();
+
+  // テンキーをリセット
+  S.inputStr = '';
+  renderAmountDisplay();
+  renderRecordBtn();
+
+  // 取り消しトーストを表示
+  showUndoBar();
+}
+
+/* ============================================================
+   操作：支出を削除する（履歴の × ボタン）
+============================================================ */
+function doDeleteSpending(id) {
+  deleteSpendingById(id);
+  S.spending = loadSpending();
+  if (S.selectedId) updateOneSphere(S.selectedId);
+  renderInfoArea();
+  showToast('削除しました');
+}
+
+/* ============================================================
+   取り消しトースト
+============================================================ */
+function showUndoBar() {
+  const bar = document.getElementById('undo-bar');
+  bar.classList.add('show');
+  clearTimeout(S.undoTimer);
+  // 3秒後に自動で消える
+  S.undoTimer = setTimeout(() => bar.classList.remove('show'), 3000);
+}
+
+function undoSpending() {
+  if (!S.lastAddedId) return;
+  deleteSpendingById(S.lastAddedId);
+  S.spending    = loadSpending();
+  S.lastAddedId = null;
+
+  document.getElementById('undo-bar').classList.remove('show');
+  clearTimeout(S.undoTimer);
+
+  if (S.selectedId) updateOneSphere(S.selectedId);
+  renderInfoArea();
+  showToast('取り消しました');
+}
+
+/* ============================================================
+   通常トースト（短い通知）
+============================================================ */
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+/* ============================================================
+   設定ページ
+============================================================ */
+function openSettings() {
+  renderBudgetForm('budget-form');
+  document.getElementById('page-settings').style.display = 'block';
+}
+
+function closeSettings() {
+  document.getElementById('page-settings').style.display = 'none';
+}
+
+/** 設定ページの予算編集フォームを生成する */
+function renderBudgetForm(containerId) {
+  document.getElementById(containerId).innerHTML =
+    S.budget.categories.map(cat => `
+      <div class="budget-row">
+        <label>
+          <span style="color:${cat.color}; line-height:0;">${catIcon(cat, 18)}</span>
+          <span>${cat.label}</span>
+        </label>
+        <input type="number" id="bi-${containerId}-${cat.id}"
+          value="${cat.budget}" min="0" max="1000000">
+      </div>
+    `).join('');
+}
+
+/** 予算を保存する（設定ページの「予算を保存」ボタン） */
+function saveBudgets() {
+  S.budget.categories.forEach(cat => {
+    const el  = document.getElementById(`bi-budget-form-${cat.id}`);
+    const val = parseInt(el?.value || '', 10);
+    if (!isNaN(val) && val >= 0 && val <= 1_000_000) cat.budget = val;
+  });
+  saveBudgetData(S.budget);
+
+  // 球体を全再描画して予算変更（サイズ含む）を反映
+  renderSpheres();
+  renderInfoArea();
+  showToast('予算を保存しました ✓');
+  setTimeout(closeSettings, 500);
+}
+
+/* ============================================================
+   新月開始モーダル
+============================================================ */
+function openNewMonthModal() {
+  // 翌月の年月を計算
+  const [y, m] = S.budget.month.split('-').map(Number);
+  const nextDate = new Date(y, m, 1); // Dateコンストラクタは月が0始まりなので m = 翌月
+  const nextYM   = `${nextDate.getFullYear()}-${String(nextDate.getMonth() + 1).padStart(2, '0')}`;
+
+  document.getElementById('modal-desc').textContent =
+    `${m}月のデータはそのまま保存されます。` +
+    `${nextDate.getMonth() + 1}月（${nextYM}）を開始します。来月の予算を確認してください。`;
+
+  // モーダル内の予算フォームを生成（前月の予算をデフォルト値にする）
+  renderBudgetForm('modal-budget-form');
+
+  document.getElementById('modal-overlay').classList.remove('hidden');
+}
+
+/** モーダルの背景クリックで閉じる */
+function handleModalBg(event) {
+  if (event.target === document.getElementById('modal-overlay')) closeModal();
+}
+
+function closeModal() {
+  document.getElementById('modal-overlay').classList.add('hidden');
+}
+
+/** 新月開始を確定する */
+function confirmNewMonth() {
+  const [y, m] = S.budget.month.split('-').map(Number);
+  const nextDate = new Date(y, m, 1);
+  const nextYM   = `${nextDate.getFullYear()}-${String(nextDate.getMonth() + 1).padStart(2, '0')}`;
+
+  // モーダルフォームから予算を読み取り更新
+  S.budget.categories.forEach(cat => {
+    const el  = document.getElementById(`bi-modal-budget-form-${cat.id}`);
+    const val = parseInt(el?.value || '', 10);
+    if (!isNaN(val) && val >= 0 && val <= 1_000_000) cat.budget = val;
+  });
+
+  // 月を切り替え（旧月データはキーごと保持）
+  S.budget.month = nextYM;
+  saveBudgetData(S.budget);
+
+  // 新月の支出は空
+  S.spending = [];
+  saveSpending([]);
+  S.selectedId = null;
+  S.inputStr   = '';
+
+  closeModal();
+  closeSettings();
+
+  // 全画面を更新
+  renderMonthLabel();
+  renderSpheres();
+  renderInfoArea();
+  renderAmountDisplay();
+  renderRecordBtn();
+
+  showToast(`${nextDate.getMonth() + 1}月を開始しました 🎉`);
+}
+
+/* ============================================================
+   バックアップ（エクスポート）
+   kaikei_ で始まるすべてのキーをJSONにまとめてダウンロード
+============================================================ */
+function exportData() {
+  const allData = {};
+  Object.keys(localStorage)
+    .filter(k => k.startsWith('kaikei_'))
+    .forEach(k => {
+      try { allData[k] = JSON.parse(localStorage.getItem(k)); }
+      catch { allData[k] = localStorage.getItem(k); }
+    });
+
+  const blob = new Blob([JSON.stringify(allData, null, 2)], { type: 'application/json' });
+  const a    = document.createElement('a');
+  a.href     = URL.createObjectURL(blob);
+  a.download = `kaikei-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+/* ============================================================
+   起動処理
+============================================================ */
+function init() {
+  // 古いキーを掃除（12ヶ月超）
+  cleanOldKeys();
+
+  // データ読み込み
+  S.budget   = loadBudget();
+  S.spending = loadSpending();
+
+  // 既存データの「色だけ」を最新の暖色パレットへ同期する。
+  // （旧バージョンで保存された虹色を、id一致で新色に上書き。予算・履歴は触らない）
+  let colorChanged = false;
+  S.budget.categories.forEach(cat => {
+    const fresh = CATEGORY_COLORS[cat.id];
+    if (fresh && cat.color !== fresh) {
+      cat.color = fresh;
+      colorChanged = true;
+    }
+  });
+  if (colorChanged) saveBudgetData(S.budget); // 変わったときだけ保存
+
+  // 初回描画
+  renderMonthLabel();
+  renderSpheres();
+  renderInfoArea();
+  renderAmountDisplay();
+  renderRecordBtn();
+
+  // Service Worker 登録（インストール対応型・ネット優先）
+  // これがあることで、HTTPSで公開したときにスマホで「インストール」が出せる。
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+}
+
+init();
+</script>
+</body>
+</html>

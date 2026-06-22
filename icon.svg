@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <!-- 背景：ウォームベージュ（アプリのテーマに合わせる） -->
+  <rect width="192" height="192" rx="40" fill="#FAF7F2"/>
+  <!-- 水球（外枠）：Claudeのオレンジブラウン -->
+  <circle cx="96" cy="96" r="70" fill="none" stroke="#C96442" stroke-width="4"/>
+  <!-- 水の部分 -->
+  <clipPath id="c"><circle cx="96" cy="96" r="68"/></clipPath>
+  <rect x="28" y="116" width="136" height="50" fill="#C96442" opacity="0.55" clip-path="url(#c)"/>
+  <!-- 波形（楕円で表現） -->
+  <ellipse cx="96" cy="116" rx="68" ry="10" fill="#C96442" opacity="0.8" clip-path="url(#c)"/>
+  <!-- 円ハイライト -->
+  <circle cx="76" cy="72" r="10" fill="white" opacity="0.4"/>
+  <!-- ¥マーク：濃いブラウン -->
+  <text x="96" y="102" text-anchor="middle" font-family="system-ui" font-size="36" font-weight="700" fill="#1A1612">¥</text>
+</svg>
